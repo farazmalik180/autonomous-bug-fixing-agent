@@ -346,6 +346,75 @@ def test_huggingface_llm_dataset_sns_and_cloudwatch_with_mocks(tmp_path: Path):
     fake_polly.synthesize_speech.assert_called_once()
 
 
+def test_smolagents_orchestrator_fixes_bug_and_pauses_at_approval():
+    from agent.smol_runner import build_smolagents_graph
+
+    repro_json = json.dumps(
+        {
+            "path": "test_repro_bug.py",
+            "content": (
+                "from calc import average\n\n"
+                "def test_average_repro():\n"
+                "    assert average([2, 4, 6]) == 4.0\n"
+            ),
+        }
+    )
+    fix_json = json.dumps(
+        {
+            "rationale": "Remove off-by-one +1 in average() denominator.",
+            "edits": [
+                {
+                    "path": "calc.py",
+                    "search": "return sum(xs) / (len(xs) + 1)",
+                    "replace": "return sum(xs) / len(xs)",
+                }
+            ],
+        }
+    )
+    fake_llm = ScriptedChatModel(responses=[repro_json, fix_json])
+    graph = build_smolagents_graph()
+    cfg = {
+        "configurable": {
+            "thread_id": "smol-e2e-1",
+            "llm": fake_llm,
+            "sandbox_backend": "local",
+            "commit_in_git": False,
+        }
+    }
+    issue = IssueInput(
+        title="average() is off by one",
+        body="average([2, 4, 6]) returns 3.0 instead of 4.0",
+        repo_path=FIXTURE_REPO,
+    )
+    nodes = [
+        n for chunk in graph.stream(initial_state(issue), cfg, stream_mode="updates") for n in chunk
+    ]
+    snap = graph.get_state(cfg)
+    try:
+        assert snap.next == ("human_approval",)
+        assert "commit_and_pr" not in nodes
+        assert snap.values["repro_test"].confirmed_failing is True
+        assert snap.values["attempts"][-1].result.passed is True
+
+        after_nodes = [
+            n
+            for chunk in graph.stream(
+                Command(resume={"approved": True, "reviewer": "tester"}),
+                cfg,
+                stream_mode="updates",
+            )
+            for n in chunk
+        ]
+        assert after_nodes[-1] == "commit_and_pr"
+        final = graph.get_state(cfg).values
+        assert final["status"] == AgentStatus.COMMITTED
+        assert final["commit_sha"] is not None
+    finally:
+        ws_root = snap.values.get("workspace_root")
+        if ws_root:
+            Workspace.open(ws_root).cleanup()
+
+
 def test_create_repo_from_uploads_handles_zip_and_rejects_zip_slip():
     import io
     import shutil

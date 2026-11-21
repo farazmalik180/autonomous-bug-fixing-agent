@@ -26,7 +26,7 @@ if _SRC_DIR not in sys.path:
 
 # Hot-reload guard for Streamlit Community Cloud: if an older commit's modules are cached
 # in `sys.modules` across a live GitHub push, reload them in dependency order.
-_APP_VERSION = "v6"
+_APP_VERSION = "v7"
 if getattr(sys.modules.get("agent.state"), "_APP_VERSION", None) != _APP_VERSION:
     for _mod in (
         "agent.state",
@@ -38,6 +38,7 @@ if getattr(sys.modules.get("agent.state"), "_APP_VERSION", None) != _APP_VERSION
         "tools.hf_tools",
         "agent.nodes",
         "agent.graph",
+        "agent.smol_runner",
         "ui.mock_graph",
         "ui.report_pdf",
     ):
@@ -50,6 +51,7 @@ import streamlit as st
 from langgraph.types import Command
 
 from agent.graph import build_graph
+from agent.smol_runner import build_smolagents_graph
 from agent.llm import (
     AVAILABLE_GROQ_MODELS,
     default_groq_api_key,
@@ -132,17 +134,26 @@ STEP_LABELS = {
 
 
 @st.cache_resource
-def get_live_graph(_version: str = "v3"):
+def get_live_graph(_version: str = "v7"):
     return build_graph()
 
 
 @st.cache_resource
-def get_demo_graph(_version: str = "v3"):
+def get_smolagents_graph(_version: str = "v7"):
+    return build_smolagents_graph()
+
+
+@st.cache_resource
+def get_demo_graph(_version: str = "v7"):
     return build_mock_graph()
 
 
 def _active_graph():
-    return get_demo_graph() if st.session_state.get("run_mode") == "demo" else get_live_graph()
+    if st.session_state.get("run_mode") == "demo":
+        return get_demo_graph()
+    if str(st.session_state.get("orchestrator", "")).startswith("Hugging Face"):
+        return get_smolagents_graph()
+    return get_live_graph()
 
 
 def _config() -> dict[str, Any]:
@@ -623,6 +634,7 @@ def main() -> None:
     st.session_state.setdefault("groq_model", resolve_groq_model())
     st.session_state.setdefault("groq_api_key", "")
     st.session_state.setdefault("sandbox_backend", "auto")
+    st.session_state.setdefault("orchestrator", "LangGraph StateGraph")
 
     st.title("🐞 Autonomous Bug-Fixing Agent")
 
@@ -645,6 +657,15 @@ def main() -> None:
                 index=0 if has_any_key else 1,
             )
             is_demo_choice = mode_choice.startswith("Scripted")
+            orch_options = ["LangGraph StateGraph", "Hugging Face smolagents"]
+            st.session_state.orchestrator = st.selectbox(
+                "Orchestration framework",
+                options=orch_options,
+                index=orch_options.index(st.session_state.orchestrator)
+                if st.session_state.orchestrator in orch_options
+                else 0,
+                disabled=is_demo_choice,
+            )
             model_options = list(AVAILABLE_GROQ_MODELS)
             default_idx = (
                 model_options.index(st.session_state.groq_model)
@@ -761,7 +782,7 @@ def main() -> None:
             else "Local subprocess sandbox (secrets scrubbed, not container-isolated)"
         )
         st.info(
-            f"**Live Groq mode (`{st.session_state.groq_model}`).** "
+            f"**Live mode (`{st.session_state.groq_model}` · `{st.session_state.orchestrator}`).** "
             f"Paste a GitHub repository URL in the sidebar and click **Start run** to scan all issues and generate a full report. "
             f"Tests execute in: **{sandbox_note}**."
         )
