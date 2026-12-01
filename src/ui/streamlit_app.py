@@ -806,7 +806,7 @@ def main() -> None:
             st.session_state.n8n_webhook_url = st.text_input(
                 "n8n Webhook URL",
                 value=st.session_state.get("n8n_webhook_url") or default_n8n_webhook_url(),
-                placeholder="https://mfmagentic.app.n8n.cloud/webhook/bugfix-agent-report",
+                placeholder="https://faraz-agents.app.n8n.cloud/webhook/bugfix-agent-report",
                 help="Import deploy/n8n_bugfix_workflow.json in n8n and paste the Webhook URL here to route bug reports to Slack, Discord, Notion, or Email.",
             )
             if st.button("⚡ Send Test Payload to n8n", use_container_width=True):
