@@ -345,6 +345,18 @@ def test_huggingface_llm_dataset_sns_and_cloudwatch_with_mocks(tmp_path: Path):
     assert mp3 == b"ID3-fake-mp3-bytes"
     fake_polly.synthesize_speech.assert_called_once()
 
+    # 5. n8n Automation Webhook
+    from tools.n8n_tools import trigger_n8n_webhook
+
+    ok, msg = trigger_n8n_webhook(
+        "run-n8n-1",
+        values,
+        webhook_url="https://mfmagentic.app.n8n.cloud/webhook/bugfix-agent-report",
+        http_client=fake_http,
+    )
+    assert ok is True
+    assert "200" in msg
+
 
 def test_smolagents_orchestrator_fixes_bug_and_pauses_at_approval():
     from agent.smol_runner import build_smolagents_graph

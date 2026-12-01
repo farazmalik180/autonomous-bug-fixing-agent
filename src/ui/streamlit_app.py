@@ -26,7 +26,7 @@ if _SRC_DIR not in sys.path:
 
 # Hot-reload guard for Streamlit Community Cloud: if an older commit's modules are cached
 # in `sys.modules` across a live GitHub push, reload them in dependency order.
-_APP_VERSION = "v7"
+_APP_VERSION = "v8"
 if getattr(sys.modules.get("agent.state"), "_APP_VERSION", None) != _APP_VERSION:
     for _mod in (
         "agent.state",
@@ -36,6 +36,7 @@ if getattr(sys.modules.get("agent.state"), "_APP_VERSION", None) != _APP_VERSION
         "agent.llm",
         "tools.aws_tools",
         "tools.hf_tools",
+        "tools.n8n_tools",
         "agent.nodes",
         "agent.graph",
         "agent.smol_runner",
@@ -84,6 +85,10 @@ from tools.hf_tools import (
     default_hf_token,
     export_run_to_hf_dataset,
 )
+from tools.n8n_tools import (
+    default_n8n_webhook_url,
+    trigger_n8n_webhook,
+)
 from ui.mock_graph import (
     DEMO_ISSUE_BODY,
     DEMO_ISSUE_TITLE,
@@ -106,6 +111,7 @@ def _load_streamlit_secrets() -> None:
             "AWS_REGION",
             "HF_TOKEN",
             "HF_DATASET_REPO",
+            "N8N_WEBHOOK_URL",
         ):
             if k in st.secrets and not os.environ.get(k):
                 os.environ[k] = str(st.secrets[k])
@@ -370,6 +376,32 @@ def _render_report_download(values: dict[str, Any], key_suffix: str) -> None:
             hf_url = st.session_state[hf_key]
             if hf_url:
                 st.caption(f"🤗 Benchmark published to Hugging Face Dataset: [{hf_url}]({hf_url})")
+        n8n_url = (st.session_state.get("n8n_webhook_url") or default_n8n_webhook_url()).strip()
+        if (
+            n8n_url
+            and st.session_state.get("thread_id")
+            and st.session_state.get("run_mode") == "live"
+        ):
+            n8n_key = f"n8n_sent_{st.session_state.thread_id}_{values.get('status')}"
+            if n8n_key not in st.session_state:
+                s3_url = (
+                    st.session_state[f"aws_archive_{st.session_state.thread_id}_{values.get('status')}"].s3_pdf_url
+                    if f"aws_archive_{st.session_state.thread_id}_{values.get('status')}" in st.session_state
+                    else None
+                )
+                hf_ds = st.session_state.get(
+                    f"hf_dataset_{st.session_state.thread_id}_{values.get('status')}"
+                )
+                st.session_state[n8n_key] = trigger_n8n_webhook(
+                    st.session_state.thread_id,
+                    values,
+                    webhook_url=n8n_url,
+                    s3_pdf_url=s3_url,
+                    hf_dataset_url=hf_ds,
+                )
+            n8n_ok, n8n_msg = st.session_state[n8n_key]
+            if n8n_ok:
+                st.caption(f"🔗 Run report dispatched to n8n workflow ({n8n_msg})")
     except Exception as exc:  # noqa: BLE001
         st.caption(f"Could not generate PDF report: {exc}")
 
@@ -769,6 +801,32 @@ def main() -> None:
                     if r.get("s3_pdf_url"):
                         st.markdown(f"[📄 S3 PDF Report]({r['s3_pdf_url']})")
                     st.divider()
+
+        with st.expander("🔗 n8n Automation Webhook", expanded=False):
+            st.session_state.n8n_webhook_url = st.text_input(
+                "n8n Webhook URL",
+                value=st.session_state.get("n8n_webhook_url") or default_n8n_webhook_url(),
+                placeholder="https://mfmagentic.app.n8n.cloud/webhook/bugfix-agent-report",
+                help="Import deploy/n8n_bugfix_workflow.json in n8n and paste the Webhook URL here to route bug reports to Slack, Discord, Notion, or Email.",
+            )
+            if st.button("⚡ Send Test Payload to n8n", use_container_width=True):
+                ok, msg = trigger_n8n_webhook(
+                    "n8n-test-ping",
+                    {
+                        "status": "inspected",
+                        "iteration": 1,
+                        "issue": IssueInput(
+                            title="Test n8n Webhook Connection",
+                            body="Ping from Autonomous Bug-Fixing Agent",
+                            repo_path=Path("https://github.com/farazmalik180/autonomous-bug-fixing-agent"),
+                        ),
+                    },
+                    webhook_url=st.session_state.n8n_webhook_url,
+                )
+                if ok:
+                    st.success(msg)
+                else:
+                    st.error(msg)
 
     if is_demo_choice:
         st.warning(

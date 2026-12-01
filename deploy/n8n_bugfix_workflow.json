@@ -1,0 +1,125 @@
+{
+  "name": "Autonomous Bug-Fixing Agent -> n8n Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "bugfix-agent-report",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger-1",
+      "name": "BugFix Agent Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "bugfix-agent-report"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-findings",
+              "leftValue": "={{ $json.body.findings_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-bugs-found-2",
+      "name": "Bugs Discovered?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "summary-field",
+              "name": "formatted_alert",
+              "value": "={{ '🐞 BugFix Agent Run: ' + $json.body.run_id + '\\nStatus: ' + $json.body.status + '\\nIssue: ' + $json.body.issue_title + '\\nIssues Found: ' + $json.body.findings_count + '\\nPDF Report: ' + $json.body.s3_pdf_url + '\\nHF Dataset: ' + $json.body.hf_dataset_url + '\\nDashboard: ' + $json.body.dashboard_url }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "format-alert-3",
+      "name": "Format Alert Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [720, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true, \"received_run_id\": $('BugFix Agent Webhook').item.json.body.run_id, \"findings_count\": $('BugFix Agent Webhook').item.json.body.findings_count } }}",
+        "options": {}
+      },
+      "id": "respond-webhook-4",
+      "name": "Respond to Agent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [960, 300]
+    }
+  ],
+  "connections": {
+    "BugFix Agent Webhook": {
+      "main": [
+        [
+          {
+            "node": "Bugs Discovered?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bugs Discovered?": {
+      "main": [
+        [
+          {
+            "node": "Format Alert Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Alert Summary": {
+      "main": [
+        [
+          {
+            "node": "Respond to Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
