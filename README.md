@@ -11,8 +11,13 @@ short_description: Autonomous Python Bug-Fixing AI Agent (LangGraph + Groq)
 
 # Autonomous Bug-Fixing Agent
 
+[![Hugging Face Collection](https://img.shields.io/badge/🤗%20HF%20Collection-MF180%20AI%20Agent-FFD21E)](https://huggingface.co/collections/MF180/mf180-ai-agent-collection-6b0ee8cd1aad05b254fdee74)
+[![Hugging Face Space](https://img.shields.io/badge/🤗%20HF%20Space-Live%20Demo-blue)](https://huggingface.co/spaces/MF180/autonomous-bug-fixing-agent)
+[![Hugging Face Dataset](https://img.shields.io/badge/🤗%20HF%20Dataset-Benchmarks-green)](https://huggingface.co/datasets/MF180/bugfix-agent-benchmarks)
+[![AWS CloudFront HTTPS](https://img.shields.io/badge/AWS-CloudFront%20HTTPS-FF9900?logo=amazonaws)](https://d3gctx9v0f6g4u.cloudfront.net)
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://autonomous-bug-fixing-agent.streamlit.app)
 
+- **🤗 Hugging Face Collection:** [MF180 AI Agent Collection](https://huggingface.co/collections/MF180/mf180-ai-agent-collection-6b0ee8cd1aad05b254fdee74)
 - **Live Demo (AWS CloudFront HTTPS + EC2):** [https://d3gctx9v0f6g4u.cloudfront.net](https://d3gctx9v0f6g4u.cloudfront.net) ([http://98.89.45.201](http://98.89.45.201))
 - **Live Demo (Hugging Face Space):** [https://huggingface.co/spaces/MF180/autonomous-bug-fixing-agent](https://huggingface.co/spaces/MF180/autonomous-bug-fixing-agent) ([HF Repo](https://huggingface.co/MF180/autonomous-bug-fixing-agent) · [HF Benchmark Dataset](https://huggingface.co/datasets/MF180/bugfix-agent-benchmarks))
 - **Live Demo (Streamlit Cloud):** [https://autonomous-bug-fixing-agent.streamlit.app](https://autonomous-bug-fixing-agent.streamlit.app)
