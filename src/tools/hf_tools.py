@@ -77,6 +77,26 @@ def build_benchmark_record(run_id: str, values: dict[str, Any]) -> dict[str, Any
     }
 
 
+def _to_viewer_row(record: dict[str, Any]) -> dict[str, Any]:
+    """Flatten a benchmark record to a strict Arrow/Parquet-safe row for HF Dataset Viewer."""
+    return {
+        "run_id": str(record.get("run_id") or ""),
+        "created_at": str(record.get("created_at") or ""),
+        "repo": str(record.get("repo") or ""),
+        "issue_title": str(record.get("issue_title") or ""),
+        "issue_body": str(record.get("issue_body") or ""),
+        "status": str(record.get("status") or ""),
+        "iterations": int(record.get("iterations") or 0),
+        "findings_count": int(record.get("findings_count") or 0),
+        "findings_json": json.dumps(record.get("findings") or [], ensure_ascii=False),
+        "repro_test_path": str(record.get("repro_test_path") or ""),
+        "repro_test": str(record.get("repro_test") or ""),
+        "fix_rationale": str(record.get("fix_rationale") or ""),
+        "patch_unified_diff": str(record.get("patch_unified_diff") or ""),
+        "commit_sha": str(record.get("commit_sha") or ""),
+    }
+
+
 def export_run_to_hf_dataset(
     run_id: str,
     values: dict[str, Any],
@@ -85,7 +105,7 @@ def export_run_to_hf_dataset(
     hf_token: str | None = None,
     http_client: Any | None = None,
 ) -> str | None:
-    """Upload a run's benchmark JSON record to a Hugging Face Dataset repo and return its URL."""
+    """Upload a run's benchmark JSON record + `data/train.jsonl` row to a Hugging Face Dataset repo."""
     token = (hf_token or default_hf_token()).strip()
     if not token:
         return None
@@ -99,27 +119,8 @@ def export_run_to_hf_dataset(
     full_repo = f"{owner}/{name}"
 
     record = build_benchmark_record(run_id, values)
+    viewer_row = _to_viewer_row(record)
     encoded_json = base64.b64encode(json.dumps(record, indent=2).encode("utf-8")).decode("ascii")
-
-    ndjson_lines = [
-        json.dumps(
-            {
-                "key": "header",
-                "value": {"summary": f"Add bugfix benchmark run {run_id}"},
-            }
-        ),
-        json.dumps(
-            {
-                "key": "file",
-                "value": {
-                    "content": encoded_json,
-                    "path": f"runs/{run_id}.json",
-                    "encoding": "base64",
-                },
-            }
-        ),
-    ]
-    ndjson_body = "\n".join(ndjson_lines) + "\n"
 
     headers = {"Authorization": f"Bearer {token}"}
     close_client = False
@@ -134,6 +135,58 @@ def export_run_to_hf_dataset(
             headers=headers,
             json={"type": "dataset", "name": name, "private": False},
         )
+
+        # Fetch existing data/train.jsonl (if present) and append the new row for HF Dataset Viewer
+        existing_lines: list[str] = []
+        try:
+            get_fn = getattr(http_client, "get", None)
+            if callable(get_fn):
+                raw_resp = get_fn(
+                    f"https://huggingface.co/datasets/{full_repo}/raw/main/data/train.jsonl",
+                    headers=headers,
+                )
+                if getattr(raw_resp, "status_code", 0) == 200 and isinstance(getattr(raw_resp, "text", None), str):
+                    for ln in raw_resp.text.splitlines():
+                        ln = ln.strip()
+                        if ln and f'"run_id": "{run_id}"' not in ln:
+                            existing_lines.append(ln)
+        except Exception:  # noqa: BLE001
+            existing_lines = []
+
+        existing_lines.append(json.dumps(viewer_row, ensure_ascii=False))
+        jsonl_bytes = ("\n".join(existing_lines) + "\n").encode("utf-8")
+        encoded_jsonl = base64.b64encode(jsonl_bytes).decode("ascii")
+
+        ndjson_lines = [
+            json.dumps(
+                {
+                    "key": "header",
+                    "value": {"summary": f"Add bugfix benchmark run {run_id} (update data/train.jsonl)"},
+                }
+            ),
+            json.dumps(
+                {
+                    "key": "file",
+                    "value": {
+                        "content": encoded_json,
+                        "path": f"runs/{run_id}.json",
+                        "encoding": "base64",
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "key": "file",
+                    "value": {
+                        "content": encoded_jsonl,
+                        "path": "data/train.jsonl",
+                        "encoding": "base64",
+                    },
+                }
+            ),
+        ]
+        ndjson_body = "\n".join(ndjson_lines) + "\n"
+
         commit_resp = http_client.post(
             f"https://huggingface.co/api/datasets/{full_repo}/commit/main",
             headers={**headers, "Content-Type": "application/x-ndjson"},
